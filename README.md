@@ -21,7 +21,7 @@ npm install
 npm run dev      # start the dev server at http://localhost:5173
 npm test         # run unit tests
 npm run build    # type-check and build to dist/
-npm run simulate -- --games 1000 --players 4   # bot-vs-bot games, prints stats
+npm run simulate -- --ais easy,medium,hard   # AI-vs-AI games, prints stats (see scripts/simulate.ts)
 ```
 
 ## Project layout
@@ -29,8 +29,8 @@ npm run simulate -- --games 1000 --players 4   # bot-vs-bot games, prints stats
 ```
 src/
   engine/   pure game rules and state (no DOM), unit tested
-  ai/       computer players
-  sim/      bot-vs-bot game runner
+  ai/       computer players (Easy / Medium / Hard)
+  sim/      AI-vs-AI match runner
   main.ts   browser entry point
 scripts/    command-line tools (simulation)
 ```
@@ -57,11 +57,25 @@ players), Draw 2, Wild, Wild Draw 4 (legal only without a card of the current co
 the victim may challenge), draw-then-play, calling UNO and being caught (+2),
 start-card effects, reshuffling the discard pile, and scoring to 500.
 
+### AI players
+
+Each AI sees only a `PlayerView` (its own hand, hand sizes, the discard pile) and
+events with other players' drawn cards hidden, so it cannot cheat.
+
+| Level  | How it plays |
+| ------ | ------------ |
+| Easy   | Random legal card; random wild colors; often forgets to call UNO. |
+| Medium | Saves wilds, sticks to the color it holds most of, sheds high cards, hits a player about to win. Never bluffs or challenges. |
+| Hard   | Medium's ideas plus card counting: remembers which colors each opponent drew on, targets whoever is closest to winning, bluffs and challenges Wild Draw 4 based on the odds, and catches forgotten UNOs. |
+
+Compare them with `npm run simulate` (seats rotate each game so nobody gets the
+first-turn edge).
+
 ## Roadmap
 
 1. [x] Project setup
 2. [x] Game engine with full rules and tests
-3. [ ] AI players (Easy / Medium / Hard) plus a simulation harness
+3. [x] AI players (Easy / Medium / Hard) plus a simulation harness
 4. [ ] Graphical table: play against AIs
 5. [ ] Setup screen, house rules, multi-round scoring, sound
 6. [ ] Deploy to GitHub Pages

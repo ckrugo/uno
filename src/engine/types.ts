@@ -90,13 +90,15 @@ export type GameEvent =
   | { type: 'roundStarted'; round: number; dealer: number }
   | { type: 'startCard'; card: Card }
   | { type: 'cardPlayed'; player: number; card: Card; color: Color }
-  | { type: 'cardsDrawn'; player: number; cards: Card[]; reason: DrawReason }
+  /** `cards` is empty in views of other players' draws; `count` is always set. */
+  | { type: 'cardsDrawn'; player: number; count: number; cards: Card[]; reason: DrawReason }
   | { type: 'deckReshuffled'; count: number }
   | { type: 'turnSkipped'; player: number }
   | { type: 'directionReversed'; direction: 1 | -1 }
   | { type: 'turnPassed'; player: number }
   | { type: 'colorChosen'; player: number; color: Color }
   | { type: 'wild4Accepted'; player: number }
+  /** `revealedHand` is shown only to the challenger (and its owner) in player views. */
   | { type: 'wild4Challenged'; challenger: number; target: number; guilty: boolean; revealedHand: Card[] }
   | { type: 'unoCalled'; player: number }
   | { type: 'unoCaught'; catcher: number; target: number }

@@ -50,3 +50,10 @@ export function describeCard(card: Card): string {
   if (card.color === null) return KIND_LABELS[card.kind];
   return `${card.color} ${KIND_LABELS[card.kind]}`;
 }
+
+/** Does `card` match the color in play or the top card's number/symbol? Wilds always match. */
+export function cardMatches(card: Card, currentColor: Color, top: Card | undefined): boolean {
+  if (card.color === null || card.color === currentColor) return true;
+  if (!top || top.kind !== card.kind) return false;
+  return card.kind !== 'number' || (top.kind === 'number' && top.value === card.value);
+}

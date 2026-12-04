@@ -223,7 +223,7 @@ describe('drawing', () => {
   it('draws nothing if every card is in hand', () => {
     const s = setup({ hands: [[num('blue', 1)], [num('red', 3)]], top: num('red', 5), drawPile: [] });
     const { state, events } = apply(s, { type: 'draw', player: 0 });
-    expect(events).toContainEqual({ type: 'cardsDrawn', player: 0, cards: [], reason: 'draw' });
+    expect(events).toContainEqual({ type: 'cardsDrawn', player: 0, count: 0, cards: [], reason: 'draw' });
     expect(state.currentPlayer).toBe(1);
   });
 });

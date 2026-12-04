@@ -1,5 +1,6 @@
-import { COLORS, DECK_SIZE, cardPoints, createDeck } from './deck.ts';
+import { COLORS, DECK_SIZE, cardMatches, cardPoints, createDeck } from './deck.ts';
 import { shuffleInPlace } from './rng.ts';
+import { createView, legalActionsForView } from './view.ts';
 import type {
   Action,
   ActionResult,
@@ -135,11 +136,7 @@ export function cloneState(state: GameState): GameState {
 
 /** Can `card` be played on the current discard pile? (Wild Draw 4 is always allowed; see `phase.wasLegal`.) */
 export function isPlayable(state: GameState, card: Card): boolean {
-  if (card.color === null) return true;
-  if (card.color === state.currentColor) return true;
-  const top = state.discardPile.at(-1);
-  if (!top || top.kind !== card.kind) return false;
-  return card.kind !== 'number' || (top.kind === 'number' && top.value === card.value);
+  return cardMatches(card, state.currentColor, state.discardPile.at(-1));
 }
 
 /**
@@ -147,46 +144,7 @@ export function isPlayable(state: GameState, card: Card): boolean {
  * Wild cards appear once per color. Plays that leave one card have `uno: true`.
  */
 export function legalActions(state: GameState, player: number): Action[] {
-  const { phase } = state;
-  if (phase.type === 'gameOver') return [];
-  if (phase.type === 'roundOver') return [{ type: 'nextRound' }];
-
-  const actions: Action[] = [];
-  if (state.unoVulnerable === player) {
-    actions.push({ type: 'callUno', player });
-  } else if (state.unoVulnerable !== null) {
-    actions.push({ type: 'catchUno', player, target: state.unoVulnerable });
-  }
-  if (player !== state.currentPlayer) return actions;
-
-  const hand = playerAt(state, player).hand;
-  const uno = hand.length === 2;
-  const playActions = (card: Card): Action[] =>
-    card.color === null
-      ? COLORS.map((color) => ({ type: 'play', player, cardId: card.id, color, uno }))
-      : [{ type: 'play', player, cardId: card.id, uno }];
-
-  switch (phase.type) {
-    case 'play':
-      for (const card of hand) if (isPlayable(state, card)) actions.push(...playActions(card));
-      actions.push({ type: 'draw', player });
-      break;
-    case 'afterDraw': {
-      const card = hand.find((c) => c.id === phase.cardId);
-      if (card) actions.push(...playActions(card));
-      actions.push({ type: 'pass', player });
-      break;
-    }
-    case 'chooseColor':
-      for (const color of COLORS) actions.push({ type: 'chooseColor', player, color });
-      break;
-    case 'challenge':
-      actions.push({ type: 'challenge', player }, { type: 'accept', player });
-      break;
-    default:
-      assertNever(phase);
-  }
-  return actions;
+  return legalActionsForView(createView(state, player));
 }
 
 /** Seat index `steps` places from `from` in the current direction. */
@@ -402,7 +360,7 @@ function drawCards(s: GameState, playerIndex: number, count: number, reason: Dra
     drawn.push(s.drawPile.pop()!);
   }
   playerAt(s, playerIndex).hand.push(...drawn);
-  events.push({ type: 'cardsDrawn', player: playerIndex, cards: drawn, reason });
+  events.push({ type: 'cardsDrawn', player: playerIndex, count: drawn.length, cards: drawn, reason });
   return drawn;
 }
 
