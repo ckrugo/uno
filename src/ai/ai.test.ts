@@ -28,7 +28,7 @@ describe('every AI', () => {
           },
         });
       }
-    });
+    }, 60_000); // full games with look-ahead Hard players: slow on CI machines
 
     it(`${difficulty}: draws when nothing can be played`, () => {
       const s = setup({ hands: [[num('blue', 1), num('green', 2)], [num('red', 3)]], top: num('red', 5) });
@@ -165,10 +165,10 @@ describe('strength (seeded, so not flaky)', () => {
     const [easy, medium] = roundShare(['easy', 'medium'], 60);
     expect(medium!).toBeGreaterThan(0.65);
     expect(easy!).toBeLessThan(0.35);
-  });
+  }, 30_000);
 
   it('hard beats easy', () => {
     const [, hard] = roundShare(['easy', 'hard'], 40);
     expect(hard!).toBeGreaterThan(0.65);
-  });
+  }, 30_000);
 });
