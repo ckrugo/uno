@@ -2,15 +2,18 @@
 
 An UNO-style card game that runs in your browser, with any mix of human and AI players.
 
-> **Status:** early development. See the [roadmap](#roadmap).
+> **Status:** playable against AI opponents. See the [roadmap](#roadmap).
 
-## Features (planned)
+## Features
 
-- 2–6 players: each seat is a human or an AI (Easy / Medium / Hard)
-- Pass-and-play for multiple humans on one computer
+- You against 1–5 computer players: Easy, Medium or Hard
 - Full standard rules: Skip, Reverse, Draw 2, Wild, Wild Draw 4 (with challenges), calling UNO, scoring
-- Optional house rules: stacking, draw until you can play, 7-0, jump-in
-- Animated card graphics
+- Catch opponents who forget to call UNO (and get caught if you forget!)
+- Animated, original card graphics; works on desktop and phones
+- Keyboard shortcuts: **D** draw, **K** keep a drawn card, **U** UNO, **C** catch, **1–4** pick a color
+
+Planned: per-seat setup and pass-and-play for several humans, house rules (stacking,
+draw until you can play, 7-0, jump-in), and sound.
 
 ## Getting started
 
@@ -31,6 +34,7 @@ src/
   engine/   pure game rules and state (no DOM), unit tested
   ai/       computer players (Easy / Medium / Hard)
   sim/      AI-vs-AI match runner
+  ui/       game controller (pacing, UNO windows), table view, setup screen, card art
   main.ts   browser entry point
 scripts/    command-line tools (simulation)
 ```
@@ -76,7 +80,7 @@ first-turn edge).
 1. [x] Project setup
 2. [x] Game engine with full rules and tests
 3. [x] AI players (Easy / Medium / Hard) plus a simulation harness
-4. [ ] Graphical table: play against AIs
+4. [x] Graphical table: play against AIs
 5. [ ] Setup screen, house rules, multi-round scoring, sound
 6. [ ] Deploy to GitHub Pages
 
