@@ -1,2 +1,4 @@
-// Game engine: pure rules and state, no DOM. Built out in milestone 2.
-export const ENGINE_VERSION = '0.1.0';
+export * from './types.ts';
+export { COLORS, DECK_SIZE, cardPoints, createDeck, describeCard } from './deck.ts';
+export { createRandom } from './rng.ts';
+export { IllegalActionError, applyAction, cloneState, createGame, isPlayable, legalActions, nextPlayer } from './game.ts';
