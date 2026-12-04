@@ -1,7 +1,7 @@
 import { COLORS, cardPoints, createDeck, type Action, type Card, type Color, type GameEvent, type PlayerView } from '../engine/index.ts';
 import type { AiPlayer } from './types.ts';
 import { rolloutWinRates } from './lookahead.ts';
-import { cardById, colorCounts, isBluff, seatFrom, turnActions, unoReaction, type PlayAction } from './helpers.ts';
+import { cardById, colorCounts, isBluff, reaction, seatFrom, turnActions, type PlayAction } from './helpers.ts';
 
 const FULL_DECK_COLORS = colorCounts(createDeck());
 const FULL_DECK_SIZE = createDeck().length;
@@ -77,6 +77,15 @@ export class HardAi implements AiPlayer {
           if (e.reason === 'draw') this.lacks[e.player]!.add(view.currentColor);
           else this.lacks[e.player]!.clear();
           break;
+        case 'handsSwapped':
+          [this.lacks[e.player], this.lacks[e.target]] = [this.lacks[e.target]!, this.lacks[e.player]!];
+          break;
+        case 'handsRotated': {
+          // Each hand moved one seat on in the direction of play.
+          const old = this.lacks;
+          this.lacks = old.map((_, i) => old[(((i - e.direction) % n) + n) % n]!);
+          break;
+        }
         case 'wild4Challenged': {
           const stats = this.challenges[e.target]!;
           stats.total++;
@@ -109,7 +118,7 @@ export class HardAi implements AiPlayer {
       if (action.type !== 'play') continue;
       const card = cardById(view, action.cardId);
       if (isBluff(view, card) && !(bluffOk ??= this.wantsToBluff(view))) continue;
-      const score = this.scorePlay(view, card, action.color ?? card.color!) + this.rand() * 0.01;
+      const score = this.scorePlay(view, card, action.color ?? card.color!, action.target) + this.rand() * 0.01;
       const prev = scored.get(card.id);
       if (!prev || score > prev.score) scored.set(card.id, { action, score });
     }
@@ -119,7 +128,8 @@ export class HardAi implements AiPlayer {
 
     // A real choice: play each option out against sampled hands and take the best.
     const candidates: Action[] = ranked.map((r) => r.action);
-    if (phase.type === 'afterDraw') candidates.push(fallback);
+    // Keeping a drawn card, or taking a stacked penalty, is also an option.
+    if (phase.type === 'afterDraw' || view.pendingDraw > 0) candidates.push(fallback);
     if (this.w.samples > 0 && candidates.length > 1) {
       const rates = rolloutWinRates(view, candidates, this.lacks, this.rand, this.w.samples);
       // Ties go to the rules-of-thumb order (candidates are already ranked).
@@ -135,7 +145,7 @@ export class HardAi implements AiPlayer {
   }
 
   react(view: PlayerView): Action | null {
-    return unoReaction(view, this.rand, { lateCall: 1, catchChance: 0.9 });
+    return reaction(view, this.rand, { lateCall: 1, catchChance: 0.9, jumpIn: 0.95, forgetUno: 0, smartSwap: true });
   }
 
   // -------------------------------------------------------------------------
@@ -147,7 +157,7 @@ export class HardAi implements AiPlayer {
     return size <= 1 ? 12 : size <= 2 ? 7 : size <= 4 ? 2 : 0.5;
   }
 
-  private scorePlay(view: PlayerView, card: Card, color: Color): number {
+  private scorePlay(view: PlayerView, card: Card, color: Color, swapWith?: number): number {
     const me = view.me;
     const n = view.players.length;
     const rest = view.hand.filter((c) => c.id !== card.id);
@@ -205,6 +215,8 @@ export class HardAi implements AiPlayer {
     if (card.kind !== 'number' && card.color !== null && maxThreat < 6) score -= this.w.saveActions;
     // Shed points when someone might go out soon.
     score += (cardPoints(card) / 20) * (maxThreat >= 7 ? this.w.shedPointsDanger : this.w.shedPoints);
+    // 7-0: trading for a smaller hand is worth a lot (and takes a near-winner's hand away).
+    if (swapWith !== undefined) score += 3 * (rest.length - view.players[swapWith]!.handSize) + this.threat(view, swapWith);
     return score;
   }
 

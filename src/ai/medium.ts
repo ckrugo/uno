@@ -1,6 +1,6 @@
 import { cardPoints, type Action, type PlayerView } from '../engine/index.ts';
 import type { AiPlayer } from './types.ts';
-import { cardById, colorCounts, favoriteColor, isBluff, seatFrom, turnActions, unoReaction, type PlayAction } from './helpers.ts';
+import { cardById, colorCounts, favoriteColor, isBluff, reaction, seatFrom, turnActions, type PlayAction } from './helpers.ts';
 
 /**
  * Medium: sensible rules of thumb. Saves wilds, sticks to the color it holds most of,
@@ -49,6 +49,8 @@ export class MediumAi implements AiPlayer {
       let score = colorCounts(rest)[resulting] + cardPoints(card) / 10 + this.rand() * 0.1;
       if (card.color === null) score -= rest.length === 0 ? 0 : 10;
       if (nextHand <= 2 && (card.kind === 'skip' || card.kind === 'draw2' || card.kind === 'wild4')) score += 15;
+      // 7-0: a swap is worth the difference in hand sizes.
+      if (action.target !== undefined) score += rest.length - view.players[action.target]!.handSize;
       if (score > bestScore) {
         bestScore = score;
         best = { ...action, color: card.color === null ? color : undefined };
@@ -61,6 +63,6 @@ export class MediumAi implements AiPlayer {
   }
 
   react(view: PlayerView): Action | null {
-    return unoReaction(view, this.rand, { lateCall: 0.7, catchChance: 0.6 });
+    return reaction(view, this.rand, { lateCall: 0.7, catchChance: 0.6, jumpIn: 0.75, forgetUno: 0.05, smartSwap: true });
   }
 }

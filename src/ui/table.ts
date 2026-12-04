@@ -1,12 +1,29 @@
-import { COLORS, createView, describeCard, isPlayableInView, type Card, type Color, type GameEvent, type GameState, type PlayerView } from '../engine/index.ts';
+import {
+  COLORS,
+  createView,
+  describeCard,
+  isPlayableInView,
+  needsSwapTarget,
+  type Card,
+  type Color,
+  type GameEvent,
+  type GameState,
+  type HouseRules,
+  type PlayerView,
+} from '../engine/index.ts';
 import { cardBack, cardFace } from './cards.ts';
 import type { GameController } from './controller.ts';
+import { Sound } from './sound.ts';
 
 const COLOR_NAMES: Record<Color, string> = { red: 'Red', yellow: 'Yellow', green: 'Green', blue: 'Blue' };
 const DIFFICULTY_NAMES = { easy: 'Easy', medium: 'Medium', hard: 'Hard' } as const;
 
+const RULE_NAMES: Record<keyof HouseRules, string> = { stacking: 'Stacking', drawToMatch: 'Draw to match', sevenO: '7-0', jumpIn: 'Jump-in' };
+
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, reducedMotion() ? 0 : ms));
+/** Animation pace: the game speed setting (1 = normal). */
+let pace = 1;
+const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, reducedMotion() ? 0 : ms * pace));
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 export interface TableCallbacks {
@@ -21,6 +38,11 @@ export class TableView {
   private readonly callbacks: TableCallbacks;
   /** A wild card the player clicked, waiting for a color. */
   private pendingWild: number | null = null;
+  /** A 7 the player clicked (7-0 rule), waiting for who to swap with. */
+  private pendingSeven: number | null = null;
+  /** For the "your turn" chime. */
+  private wasMyTurn = false;
+  readonly sound = new Sound();
   /** Hide hands and piles (during the deal). */
   private dealing = false;
   /** Overrides the status line while something is being shown. */
@@ -42,7 +64,10 @@ export class TableView {
     this.active = true;
     this.dealing = true;
     this.pendingWild = null;
+    this.pendingSeven = null;
     this.statusOverride = null;
+    this.wasMyTurn = false;
+    pace = controller.speed;
   }
 
   /** Stops responding to input (e.g. when going back to the setup screen). */
@@ -56,16 +81,19 @@ export class TableView {
 
   render(state: GameState = this.controller.state): void {
     const c = this.controller;
-    const view = createView(state, c.humanSeat);
+    const view = createView(state, c.viewer);
     const opponents = view.players.filter((p) => p.id !== view.me);
-    const myTurn = c.isHumanTurn() && !c.busy && state === c.state;
+    const myTurn = c.isMyTurn() && !c.busy && state === c.state;
+    if (myTurn && !this.wasMyTurn && !this.dealing) this.sound.play('turn');
+    this.wasMyTurn = myTurn;
+    const hidden = c.handHidden();
 
     const seatsHtml = opponents
       .map((p, i) => {
         // Spread opponents over the top of the table, left to right in turn order.
         const t = Math.PI - ((i + 0.5) * Math.PI) / opponents.length;
-        const left = 50 + 40 * Math.cos(t);
-        const top = 46 - 34 * Math.sin(t);
+        const cx = Math.cos(t).toFixed(3);
+        const cy = Math.sin(t).toFixed(3);
         const difficulty = c.difficultyOf(p.id);
         const shown = this.dealing ? 0 : Math.min(p.handSize, 10);
         const fan = Array.from({ length: shown }, (_, k) => {
@@ -74,7 +102,7 @@ export class TableView {
         }).join('');
         const isTurn = view.currentPlayer === p.id && !this.isOver(view);
         const catchable = view.unoVulnerable === p.id;
-        return `<div class="seat${isTurn ? ' is-turn' : ''}${catchable ? ' is-vulnerable' : ''}" data-seat="${p.id}" style="left:${left}%;top:${top}%">
+        return `<div class="seat${isTurn ? ' is-turn' : ''}${catchable ? ' is-vulnerable' : ''}" data-seat="${p.id}" style="--cx:${cx};--cy:${cy};z-index:${Math.round(10 * Math.sin(t))}">
           <div class="seat__fan">${fan}</div>
           <div class="seat__info">
             <div class="avatar avatar--${difficulty ?? 'human'}">${escapeHtml(p.name.slice(0, 1).toUpperCase())}</div>
@@ -91,7 +119,12 @@ export class TableView {
 
     const discard = this.dealing ? '' : this.discardHtml(view);
     const me = view.players[view.me]!;
-    const handHtml = this.dealing ? '' : this.handHtml(view, myTurn);
+    const handHtml = this.dealing ? '' : hidden ? this.hiddenHandHtml(view) : this.handHtml(view, myTurn);
+    const rules = (Object.keys(RULE_NAMES) as (keyof HouseRules)[]).filter((r) => view.settings.rules[r]);
+    const rulesHtml = rules.length
+      ? `<span class="rule-chips">${rules.map((r) => `<span class="rule-chip">${RULE_NAMES[r]}</span>`).join('')}</span>`
+      : '';
+    const pending = view.pendingDraw > 0 && !this.dealing ? `<span class="pile__pending" title="Stacked penalty">+${view.pendingDraw}</span>` : '';
     const unoState =
       view.unoVulnerable === view.me ? 'urgent' : c.unoArmed ? 'armed' : c.canArmUno() && !c.busy ? 'ready' : 'idle';
     const unoLabel = unoState === 'urgent' ? 'Call UNO!' : unoState === 'armed' ? 'UNO!' : 'UNO';
@@ -99,18 +132,22 @@ export class TableView {
     const canKeep = myTurn && view.phase.type === 'afterDraw';
 
     this.root.innerHTML = `
-      <div class="table${myTurn ? ' my-turn' : ''}" style="--current:var(--${view.currentColor})">
+      <div class="table${myTurn ? ' my-turn' : ''}${hidden ? ' hand-hidden' : ''}" style="--current:var(--${view.currentColor})">
         <header class="topbar">
-          <div class="topbar__title">UNO <span>Round ${view.round} · to ${view.settings.targetScore}</span></div>
-          <button class="btn btn--ghost" data-action="new-game">New game</button>
+          <div class="topbar__title">UNO <span>Round ${view.round} · to ${view.settings.targetScore}</span>${rulesHtml}</div>
+          <div class="topbar__actions">
+            <button class="btn btn--ghost btn--icon" data-action="mute" aria-pressed="${this.sound.muted}" title="${this.sound.muted ? 'Sound off' : 'Sound on'} (M)">${this.sound.muted ? '🔇' : '🔊'}</button>
+            <button class="btn btn--ghost" data-action="new-game">New game</button>
+          </div>
         </header>
         <div class="seats">${seatsHtml}</div>
         <div class="center">
           <button class="pile draw-pile${canDraw ? ' is-active' : ''}" id="draw-pile" data-action="draw" ${canDraw ? '' : 'disabled'} aria-label="Draw a card (D)">
             ${cardBack()}${cardBack('pile__under')}
             <span class="pile__count">${this.dealing ? '' : view.drawPileSize}</span>
+            ${canDraw && view.pendingDraw > 0 ? `<span class="pile__take">Take ${view.pendingDraw}</span>` : ''}
           </button>
-          <div class="pile discard-pile" id="discard-pile">${discard}</div>
+          <div class="pile discard-pile" id="discard-pile">${discard}</div>${pending}
           <div class="direction direction--${view.direction === 1 ? 'cw' : 'ccw'}" title="Direction of play">
             <span>${view.direction === 1 ? '↻' : '↺'}</span>
           </div>
@@ -147,14 +184,21 @@ export class TableView {
       .join('');
   }
 
+  private hiddenHandHtml(view: PlayerView): string {
+    return view.hand.map(() => `<div class="hand-card is-hidden">${cardBack()}</div>`).join('');
+  }
+
   private handHtml(view: PlayerView, myTurn: boolean): string {
     const phase = view.phase;
+    const c = this.controller;
     return view.hand
       .map((card) => {
         let playable = false;
         if (myTurn && phase.type === 'play') playable = isPlayableInView(view, card);
         if (myTurn && phase.type === 'afterDraw') playable = card.id === phase.cardId;
-        const cls = myTurn ? (playable ? ' is-playable' : ' is-dim') : '';
+        const jump = !myTurn && !c.busy && c.canJumpIn(card.id);
+        if (jump) playable = true;
+        const cls = myTurn ? (playable ? ' is-playable' : ' is-dim') : jump ? ' is-playable is-jump' : '';
         return `<button class="hand-card${cls}" data-action="play" data-card-id="${card.id}" ${playable ? '' : 'tabindex="-1"'} aria-label="${describeCard(card)}${playable ? '' : ' (cannot play)'}">${cardFace(card)}</button>`;
       })
       .join('');
@@ -175,44 +219,78 @@ export class TableView {
   private statusText(view: PlayerView, myTurn: boolean): string {
     if (this.statusOverride) return this.statusOverride;
     if (this.dealing) return '';
+    const c = this.controller;
     const phase = view.phase;
     const name = view.players[view.currentPlayer]!.name;
     if (phase.type === 'roundOver' || phase.type === 'gameOver') return '';
     if (view.unoVulnerable === view.me) return 'You forgot to call UNO! Press UNO before someone catches you.';
     if (view.unoVulnerable !== null) return `${view.players[view.unoVulnerable]!.name} forgot to call UNO! Catch them!`;
-    if (!myTurn) return this.controller.busy ? '' : `${name} is thinking…`;
+    if (!myTurn) {
+      if (c.busy) return '';
+      if (!c.handHidden() && view.hand.some((card) => c.canJumpIn(card.id))) return 'You have the same card: jump in!';
+      if (c.isHumanTurn()) return `${name}'s turn`;
+      return `${name} is thinking…`;
+    }
+    const you = c.passAndPlay ? `${view.players[view.me]!.name}, your turn` : 'Your turn';
     switch (phase.type) {
       case 'play':
-        return view.hand.some((c) => isPlayableInView(view, c))
-          ? 'Your turn: play a matching card, or draw.'
-          : 'Your turn: nothing matches, so draw a card.';
+        if (view.pendingDraw > 0) {
+          return view.hand.some((card) => isPlayableInView(view, card))
+            ? `${you}: stack a draw card, or take ${view.pendingDraw}.`
+            : `${you}: you can't stack, so take ${view.pendingDraw} cards.`;
+        }
+        return view.hand.some((card) => isPlayableInView(view, card))
+          ? `${you}: play a matching card, or draw.`
+          : `${you}: nothing matches, so draw ${view.settings.rules.drawToMatch ? 'until you can play' : 'a card'}.`;
       case 'afterDraw':
-        return 'You drew a card you can play. Play it or keep it.';
+        return `${you}: you drew a card you can play. Play it or keep it.`;
       case 'chooseColor':
-        return 'Choose the starting color.';
+        return `${you}: choose the starting color.`;
       case 'challenge':
-        return 'Wild Draw 4! Challenge it, or draw 4.';
+        return `${you}: Wild Draw 4! Challenge it, or draw 4.`;
     }
   }
 
   private overlayHtml(view: PlayerView, myTurn: boolean): string {
     const phase = view.phase;
+    const c = this.controller;
+    const youWon = (seat: number) => (c.passAndPlay ? false : seat === view.me);
     if (phase.type === 'gameOver') {
       const winner = view.players[phase.winner]!;
-      const youWon = phase.winner === view.me;
       return this.dialog(
-        youWon ? 'You win the game! 🎉' : `${escapeHtml(winner.name)} wins the game`,
+        youWon(phase.winner) ? 'You win the game! 🎉' : `${escapeHtml(winner.name)} wins the game${c.seats[phase.winner]?.type === 'human' ? ' 🎉' : ''}`,
         this.scoreTable(view, phase.winner),
         `<button class="btn btn--primary" data-action="new-game-now">New game</button>`,
       );
     }
     if (phase.type === 'roundOver') {
       const winner = view.players[phase.winner]!;
-      const youWon = phase.winner === view.me;
       return this.dialog(
-        youWon ? `You won the round! +${phase.points}` : `${escapeHtml(winner.name)} won the round (+${phase.points})`,
+        youWon(phase.winner) ? `You won the round! +${phase.points}` : `${escapeHtml(winner.name)} won the round (+${phase.points})`,
         this.scoreTable(view, phase.winner),
         `<button class="btn btn--primary" data-action="next-round" autofocus>Next round</button>`,
+      );
+    }
+    if (c.handoffTo !== null && !c.busy && !this.dealing) {
+      const next = view.players[c.handoffTo]!.name;
+      return `<div class="overlay overlay--cover"><div class="dialog handoff" role="dialog" aria-modal="true" aria-label="Pass the device">
+        <p class="muted">Pass the device to</p><h2>${escapeHtml(next)}</h2>
+        <p class="muted">${this.handoffNote(view)}</p>
+        <div class="dialog__actions"><button class="btn btn--primary btn--big" data-action="handoff" autofocus>I'm ${escapeHtml(next)}: show my cards</button></div>
+      </div></div>`;
+    }
+    if (this.pendingSeven !== null) {
+      const buttons = view.players
+        .filter((p) => p.id !== view.me)
+        .map(
+          (p, i) =>
+            `<button class="btn target-btn" data-action="target" data-seat="${p.id}"><b>${escapeHtml(p.name)}</b> <span>${p.handSize} card${p.handSize === 1 ? '' : 's'}</span> <small>(${i + 1})</small></button>`,
+        )
+        .join('');
+      return this.dialog(
+        'Swap hands with…',
+        `<p>Your 7 lets you swap hands with anyone.</p><div class="target-grid">${buttons}</div>`,
+        '<button class="btn btn--ghost" data-action="cancel-wild">Cancel</button>',
       );
     }
     if (!myTurn) return '';
@@ -244,15 +322,31 @@ export class TableView {
     </div></div>`;
   }
 
+  /** What happened since the last human turn, for the handoff screen. */
+  private handoffNote(view: PlayerView): string {
+    if (view.phase.type === 'challenge') return `${escapeHtml(view.players[view.phase.wild4Player]!.name)} played a Wild Draw 4 on you.`;
+    if (view.pendingDraw > 0) return `A +${view.pendingDraw} is coming your way.`;
+    return 'Everyone else, look away!';
+  }
+
+  /** Points per round (the winner scores) and totals, one column per player. */
   private scoreTable(view: PlayerView, winner: number): string {
-    const rows = [...view.players]
-      .sort((a, b) => b.score - a.score)
+    const players = view.players;
+    const you = (id: number) => (id === view.me && !this.controller.passAndPlay ? ' (you)' : '');
+    const head = players.map((p) => `<th class="${p.id === winner ? 'is-winner' : ''}">${escapeHtml(p.name)}${you(p.id)}</th>`).join('');
+    const history = this.controller.history;
+    const shown = history.slice(-8);
+    const rows = shown
       .map(
-        (p) =>
-          `<tr class="${p.id === winner ? 'is-winner' : ''}"><td>${escapeHtml(p.name)}${p.id === view.me ? ' (you)' : ''}</td><td>${p.score}</td></tr>`,
+        (r) =>
+          `<tr><td>${r.round}</td>${players.map((p) => `<td>${p.id === r.winner ? `+${r.points}` : '<span class="muted">–</span>'}</td>`).join('')}</tr>`,
       )
       .join('');
-    return `<table class="scores"><thead><tr><th>Player</th><th>Score</th></tr></thead><tbody>${rows}</tbody></table>
+    const more = history.length > shown.length ? `<tr><td colspan="${players.length + 1}" class="muted">…${history.length - shown.length} earlier rounds</td></tr>` : '';
+    const leader = Math.max(...players.map((p) => p.score));
+    const totals = players.map((p) => `<td class="${p.score === leader ? 'is-winner' : ''}">${p.score}</td>`).join('');
+    return `<div class="scores-wrap"><table class="scores"><thead><tr><th>Round</th>${head}</tr></thead>
+      <tbody>${more}${rows}</tbody><tfoot><tr><th>Total</th>${totals}</tr></tfoot></table></div>
       <p class="muted">First to ${view.settings.targetScore} points wins.</p>`;
   }
 
@@ -286,6 +380,17 @@ export class TableView {
         break;
       case 'cancel-wild':
         this.pendingWild = null;
+        this.pendingSeven = null;
+        this.render();
+        break;
+      case 'target':
+        this.chooseTarget(Number(target.dataset.seat));
+        break;
+      case 'handoff':
+        c.confirmHandoff();
+        break;
+      case 'mute':
+        this.sound.toggle();
         this.render();
         break;
       case 'challenge':
@@ -311,7 +416,29 @@ export class TableView {
     const c = this.controller;
     const key = e.key.toLowerCase();
     const view = c.view;
-    if (this.pendingWild !== null || (view.phase.type === 'chooseColor' && c.isHumanTurn())) {
+    if (key === 'm') {
+      this.sound.toggle();
+      this.render();
+      return;
+    }
+    if (c.handoffTo !== null) {
+      if (key === 'enter' || key === ' ') {
+        e.preventDefault();
+        c.confirmHandoff();
+      }
+      return;
+    }
+    if (this.pendingSeven !== null) {
+      const others = view.players.filter((p) => p.id !== view.me);
+      const pick = others[Number(key) - 1];
+      if (pick) this.chooseTarget(pick.id);
+      if (key === 'escape') {
+        this.pendingSeven = null;
+        this.render();
+      }
+      return;
+    }
+    if (this.pendingWild !== null || (view.phase.type === 'chooseColor' && c.isMyTurn())) {
       const color = COLORS[Number(key) - 1];
       if (color) this.chooseColor(color);
       if (key === 'escape') {
@@ -329,14 +456,25 @@ export class TableView {
 
   private playCard(cardId: number): void {
     const c = this.controller;
-    const card = c.view.hand.find((x) => x.id === cardId);
-    if (!card || !c.isHumanTurn() || c.busy) return;
+    const view = c.view;
+    const card = view.hand.find((x) => x.id === cardId);
+    if (!card || c.busy || !(c.isMyTurn() || c.canJumpIn(cardId))) return;
     if (card.color === null) {
       this.pendingWild = cardId;
+      this.render();
+    } else if (needsSwapTarget(view, card)) {
+      this.pendingSeven = cardId;
       this.render();
     } else {
       void c.playCard(cardId);
     }
+  }
+
+  private chooseTarget(seat: number): void {
+    if (this.pendingSeven === null) return;
+    const id = this.pendingSeven;
+    this.pendingSeven = null;
+    void this.controller.playCard(id, undefined, seat).then((ok) => ok || this.render());
   }
 
   private chooseColor(color: Color): void {
@@ -357,12 +495,17 @@ export class TableView {
   /** Animates events. The screen shows `before` until this resolves. */
   async present(events: readonly GameEvent[], after: GameState): Promise<void> {
     this.pendingWild = null;
-    const view = createView(after, this.controller.humanSeat);
-    const name = (seat: number) => (seat === view.me ? 'You' : view.players[seat]!.name);
+    this.pendingSeven = null;
+    const c = this.controller;
+    const view = createView(after, c.viewer);
+    const name = (seat: number) => (seat === view.me && !c.passAndPlay ? 'You' : view.players[seat]!.name);
+    const object = (seat: number) => (seat === view.me && !c.passAndPlay ? 'you' : view.players[seat]!.name);
+    const sound = this.sound;
 
     for (const e of events) {
       switch (e.type) {
         case 'roundStarted':
+          sound.play('shuffle');
           this.dealing = true;
           this.render(after);
           await this.dealAnimation(after);
@@ -376,9 +519,44 @@ export class TableView {
         case 'cardPlayed': {
           const from = this.handCardRect(e.player, e.card.id);
           this.hideHandCard(e.card.id);
+          sound.play('play');
           await this.fly(cardFace(e.card), from, this.rectOf('#discard-pile'), 380);
           this.setDiscardTop(e.card, e.color);
-          if (e.card.color === null) this.bubble(e.player, COLOR_NAMES[e.color], `bubble--${e.color}`);
+          if (e.card.color === null) {
+            sound.play('wild');
+            this.bubble(e.player, COLOR_NAMES[e.color], `bubble--${e.color}`);
+          }
+          break;
+        }
+        case 'jumpedIn':
+          this.banner(`${name(e.player)} jumped in!`);
+          this.bubble(e.player, 'Jump in!', 'bubble--uno');
+          await wait(350);
+          break;
+        case 'drawStacked':
+          sound.play('penalty');
+          this.bubble(e.victim, `+${e.total}?`, 'bubble--bad');
+          await wait(450);
+          break;
+        case 'handsSwapped': {
+          sound.play('swap');
+          const a = this.seatRect(e.player);
+          const b = this.seatRect(e.target);
+          await Promise.all([this.fly(cardBack(), a, b, 520), this.fly(cardBack(), b, a, 520)]);
+          this.banner(`${name(e.player)} swapped hands with ${object(e.target)}`);
+          this.render(after);
+          await wait(700);
+          break;
+        }
+        case 'handsRotated': {
+          sound.play('swap');
+          const n = view.players.length;
+          await Promise.all(
+            view.players.map((p) => this.fly(cardBack(), this.seatRect(p.id), this.seatRect((((p.id + e.direction) % n) + n) % n), 520)),
+          );
+          this.banner('Everyone passes their hand on!');
+          this.render(after);
+          await wait(700);
           break;
         }
         case 'cardsDrawn': {
@@ -390,15 +568,18 @@ export class TableView {
             await this.fly(card ? cardFace(card) : cardBack(), this.rectOf('#draw-pile'), to, 360);
             this.bumpCount(e.player, 1);
           });
+          sound.play(e.reason === 'draw' ? 'draw' : 'penalty');
           if (e.reason !== 'draw') this.bubble(e.player, `+${e.count}`, 'bubble--bad');
           await Promise.all(flights);
           break;
         }
         case 'turnSkipped':
+          sound.play('skip');
           this.bubble(e.player, 'Skipped', 'bubble--bad');
           await wait(550);
           break;
         case 'directionReversed':
+          sound.play('reverse');
           this.root.querySelector('.direction')?.classList.add('is-flipping');
           this.banner('Reverse!');
           await wait(600);
@@ -413,12 +594,14 @@ export class TableView {
           await wait(700);
           break;
         case 'unoCalled':
+          sound.play('uno');
           this.bubble(e.player, 'UNO!', 'bubble--uno');
           await wait(700);
           break;
         case 'unoCaught':
+          sound.play('penalty');
           this.bubble(e.target, 'Caught!', 'bubble--bad');
-          this.banner(`${name(e.catcher)} caught ${e.target === view.me ? 'you' : name(e.target)} without UNO: +2`);
+          this.banner(`${name(e.catcher)} caught ${object(e.target)} without UNO: +2`);
           await wait(800);
           break;
         case 'wild4Accepted':
@@ -426,15 +609,19 @@ export class TableView {
         case 'wild4Challenged': {
           const hand = e.revealedHand.length > 0 ? `<div class="reveal">${e.revealedHand.map((c) => cardFace(c, 'card--mini')).join('')}</div>` : '';
           const verdict = e.guilty ? 'Bluff! They draw 4.' : 'It was legal: the challenger draws 6.';
-          this.banner(`${name(e.challenger)} challenged ${e.target === view.me ? 'you' : name(e.target)}. ${verdict}`, hand, 2200);
+          this.banner(`${name(e.challenger)} challenged ${object(e.target)}. ${verdict}`, hand, 2200 * pace);
           await wait(e.revealedHand.length > 0 ? 2200 : 1400);
           break;
         }
         case 'deckReshuffled':
+          sound.play('shuffle');
           this.banner('Shuffling the discard pile into a new deck');
           await wait(700);
           break;
         case 'roundOver':
+          sound.play(c.seats[e.winner]?.type === 'human' ? 'win' : 'lose');
+          await wait(500);
+          break;
         case 'gameOver':
           await wait(500);
           break;
@@ -481,7 +668,7 @@ export class TableView {
         { transform: `translate(${x0}px, ${y0}px) scale(${s0})` },
         { transform: `translate(${x1}px, ${y1}px) scale(${s1}) rotate(${(Math.random() - 0.5) * 16}deg)` },
       ],
-      { duration: ms, easing: 'cubic-bezier(.2,.7,.3,1)', fill: 'forwards' },
+      { duration: ms * pace, easing: 'cubic-bezier(.2,.7,.3,1)', fill: 'forwards' },
     );
     try {
       await animation.finished;
@@ -496,7 +683,7 @@ export class TableView {
 
   /** Where a seat's cards are: the hand for you, the fan for others. */
   private seatRect(seat: number): DOMRect | null {
-    if (seat === this.controller.humanSeat) {
+    if (seat === this.controller.viewer) {
       const hand = this.root.querySelector('#hand');
       const last = hand?.querySelector('.hand-card:last-child');
       return (last ?? hand)?.getBoundingClientRect() ?? null;
@@ -505,7 +692,7 @@ export class TableView {
   }
 
   private handCardRect(seat: number, cardId: number): DOMRect | null {
-    if (seat === this.controller.humanSeat) {
+    if (seat === this.controller.viewer) {
       return this.rectOf(`[data-card-id="${cardId}"]`) ?? this.seatRect(seat);
     }
     return this.seatRect(seat);
@@ -542,7 +729,7 @@ export class TableView {
   /** A short speech bubble over a seat. */
   private bubble(seat: number, text: string, cls = ''): void {
     if (reducedMotion()) return;
-    const anchor = seat === this.controller.humanSeat ? this.rectOf('.me__bar') : this.rectOf(`[data-seat="${seat}"] .seat__info`);
+    const anchor = seat === this.controller.viewer ? this.rectOf('.me__bar') : this.rectOf(`[data-seat="${seat}"] .seat__info`);
     if (!anchor) return;
     const el = document.createElement('div');
     el.className = `bubble ${cls}`;

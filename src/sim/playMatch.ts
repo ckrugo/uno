@@ -9,6 +9,7 @@ import {
   type ActionResult,
   type GameEvent,
   type GameState,
+  type HouseRules,
 } from '../engine/index.ts';
 
 export interface MatchOptions {
@@ -16,6 +17,7 @@ export interface MatchOptions {
   ais: AiPlayer[];
   seed: number;
   targetScore?: number;
+  rules?: Partial<HouseRules>;
   maxActions?: number;
   /** Called after every action, e.g. to check invariants. */
   onAction?: (before: GameState, action: Action, result: ActionResult) => void;
@@ -33,8 +35,8 @@ export interface MatchResult {
 }
 
 /**
- * Plays a full game between AIs. Whenever someone is open to an UNO catch,
- * every seat (in random order) gets one chance to react before play continues.
+ * Plays a full game between AIs. Before each turn action, every seat (in random
+ * order) gets a chance to react: call or catch a forgotten UNO, or jump in.
  */
 export function playMatch(opts: MatchOptions): MatchResult {
   const { ais } = opts;
@@ -48,6 +50,7 @@ export function playMatch(opts: MatchOptions): MatchResult {
     players: ais.map((ai, i) => ({ name: `${ai.difficulty} ${i + 1}` })),
     seed: opts.seed,
     targetScore: opts.targetScore,
+    rules: opts.rules,
   });
   let state = created.state;
   const broadcast = (events: GameEvent[]) => {
@@ -62,7 +65,7 @@ export function playMatch(opts: MatchOptions): MatchResult {
     if (state.phase.type === 'roundOver') {
       action = { type: 'nextRound' };
     } else {
-      if (state.unoVulnerable !== null) {
+      if (state.unoVulnerable !== null || state.settings.rules.jumpIn) {
         for (const seat of shuffledSeats(n, rand)) {
           action = ais[seat]!.react(createView(state, seat));
           if (action) break;

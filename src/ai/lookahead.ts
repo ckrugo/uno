@@ -75,6 +75,7 @@ export function sampleWorld(view: PlayerView, lacks: readonly ReadonlySet<Color>
           ? { ...phase, wasLegal: true }
           : phase,
     unoVulnerable: null,
+    pendingDraw: view.pendingDraw,
     rng: Math.floor(rand() * 2 ** 32) >>> 0,
   };
 }
@@ -104,14 +105,14 @@ export function rolloutPolicy(s: GameState): Action {
     case 'afterDraw': {
       const card = hand.find((c) => c.id === phase.cardId);
       if (!card) return { type: 'pass', player };
-      return { type: 'play', player, cardId: card.id, color: card.color === null ? favorite : undefined, uno: true };
+      return playOf(s, player, card, favorite);
     }
     default: {
       let best: Card | null = null;
       let bestScore = -Infinity;
       const holdsColor = hand.some((c) => c.color === s.currentColor);
       for (const card of hand) {
-        if (!isPlayable(s, card) || (card.kind === 'wild4' && holdsColor)) continue;
+        if (!isPlayable(s, card) || (card.kind === 'wild4' && holdsColor && s.pendingDraw === 0)) continue;
         const score = card.color === null ? -10 : counts[card.color] + (card.kind === 'number' ? 0 : 0.5);
         if (score > bestScore) {
           bestScore = score;
@@ -119,9 +120,20 @@ export function rolloutPolicy(s: GameState): Action {
         }
       }
       if (!best) return { type: 'draw', player };
-      return { type: 'play', player, cardId: best.id, color: best.color === null ? favorite : undefined, uno: true };
+      return playOf(s, player, best, favorite);
     }
   }
+}
+
+function playOf(s: GameState, player: number, card: Card, favorite: Color): Action {
+  const hand = s.players[player]!.hand;
+  const action: Action = { type: 'play', player, cardId: card.id, uno: true };
+  if (card.color === null) action.color = favorite;
+  if (s.settings.rules.sevenO && card.kind === 'number' && card.value === 7 && hand.length > 1) {
+    // Swap with whoever holds the fewest cards.
+    action.target = s.players.filter((p) => p.id !== player).reduce((a, b) => (b.hand.length < a.hand.length ? b : a)).id;
+  }
+  return action;
 }
 
 function shuffle<T>(items: T[], rand: () => number): void {

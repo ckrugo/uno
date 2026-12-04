@@ -1,5 +1,5 @@
 import { createGame } from './game.ts';
-import type { Card, Color, GameState } from './types.ts';
+import type { Card, Color, GameState, HouseRules } from './types.ts';
 
 let nextId = 1000;
 
@@ -22,6 +22,7 @@ export interface SetupOptions {
   current?: number;
   direction?: 1 | -1;
   targetScore?: number;
+  rules?: Partial<HouseRules>;
 }
 
 /** Builds a mid-round state with exactly the given hands and piles. */
@@ -30,6 +31,7 @@ export function setup(opts: SetupOptions): GameState {
     players: opts.hands.map((_, i) => ({ name: `P${i}` })),
     seed: 1,
     targetScore: opts.targetScore,
+    rules: opts.rules,
   });
   state.players.forEach((p, i) => (p.hand = opts.hands[i]!));
   state.discardPile = [opts.top];

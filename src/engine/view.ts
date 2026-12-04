@@ -1,4 +1,4 @@
-import { COLORS, cardMatches } from './deck.ts';
+import { COLORS, canPlay, isIdentical } from './deck.ts';
 import type { Action, Card, Color, GameEvent, GameSettings, GameState } from './types.ts';
 
 /** The phase as one player may see it: hides whether a Wild Draw 4 was a bluff, and others' drawn card. */
@@ -34,6 +34,8 @@ export interface PlayerView {
   settings: Readonly<GameSettings>;
   phase: ViewPhase;
   unoVulnerable: number | null;
+  /** Cards the current player must draw unless they stack (stacking rule). */
+  pendingDraw: number;
 }
 
 export function createView(state: GameState, me: number): PlayerView {
@@ -58,6 +60,7 @@ export function createView(state: GameState, me: number): PlayerView {
     settings: state.settings,
     phase,
     unoVulnerable: state.unoVulnerable,
+    pendingDraw: state.pendingDraw,
   };
 }
 
@@ -70,9 +73,25 @@ export function redactEvent(event: GameEvent, viewer: number): GameEvent {
   return event;
 }
 
-/** Can `card` be played now, from this view? */
+/** Can `card` be played on the viewer's turn (ignoring the after-draw restriction)? */
 export function isPlayableInView(view: PlayerView, card: Card): boolean {
-  return cardMatches(card, view.currentColor, view.discardPile.at(-1));
+  return canPlay(card, view.currentColor, view.discardPile.at(-1), view.pendingDraw);
+}
+
+/** Can the viewer jump in with `card` right now (jump-in rule, out of turn)? */
+export function canJumpIn(view: PlayerView, card: Card): boolean {
+  const phase = view.phase.type;
+  return (
+    view.settings.rules.jumpIn &&
+    view.me !== view.currentPlayer &&
+    (phase === 'play' || phase === 'afterDraw') &&
+    isIdentical(card, view.discardPile.at(-1))
+  );
+}
+
+/** Does playing `card` now need a swap target (7-0 rule)? */
+export function needsSwapTarget(view: PlayerView, card: Card): boolean {
+  return view.settings.rules.sevenO && card.kind === 'number' && card.value === 7 && view.hand.length > 1;
 }
 
 /** The actions available to the viewing player (see `legalActions`). */
@@ -87,13 +106,19 @@ export function legalActionsForView(view: PlayerView): Action[] {
   } else if (view.unoVulnerable !== null) {
     actions.push({ type: 'catchUno', player, target: view.unoVulnerable });
   }
-  if (player !== view.currentPlayer) return actions;
-
   const uno = view.hand.length === 2;
-  const playActions = (card: Card): Action[] =>
-    card.color === null
-      ? COLORS.map((color) => ({ type: 'play', player, cardId: card.id, color, uno }))
-      : [{ type: 'play', player, cardId: card.id, uno }];
+  const playActions = (card: Card): Action[] => {
+    if (card.color === null) return COLORS.map((color) => ({ type: 'play', player, cardId: card.id, color, uno }));
+    if (needsSwapTarget(view, card)) {
+      return view.players.filter((p) => p.id !== player).map((p) => ({ type: 'play', player, cardId: card.id, uno, target: p.id }));
+    }
+    return [{ type: 'play', player, cardId: card.id, uno }];
+  };
+
+  if (player !== view.currentPlayer) {
+    for (const card of view.hand) if (canJumpIn(view, card)) actions.push(...playActions(card));
+    return actions;
+  }
 
   switch (phase.type) {
     case 'play':

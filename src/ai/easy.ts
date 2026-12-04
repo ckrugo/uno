@@ -1,6 +1,6 @@
 import type { Action, PlayerView } from '../engine/index.ts';
 import type { AiPlayer } from './types.ts';
-import { pick, turnActions, unoReaction } from './helpers.ts';
+import { pick, reaction, turnActions } from './helpers.ts';
 
 /**
  * Easy: plays a random legal card (usually rather than drawing), picks random
@@ -27,6 +27,6 @@ export class EasyAi implements AiPlayer {
   }
 
   react(view: PlayerView): Action | null {
-    return unoReaction(view, this.rand, { lateCall: 0.3, catchChance: 0.25 });
+    return reaction(view, this.rand, { lateCall: 0.3, catchChance: 0.25, jumpIn: 0.35, forgetUno: 0.25, smartSwap: false });
   }
 }

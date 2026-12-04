@@ -14,6 +14,25 @@ export interface PlayerConfig {
   name: string;
 }
 
+/** Optional house rules. All off by default (the standard rules). */
+export interface HouseRules {
+  /**
+   * Draw 2 and Wild Draw 4 cards stack: instead of drawing, the victim may pass the
+   * penalty on with a Draw 2 (on a Draw 2) or a Wild Draw 4 (on either). The first
+   * player who can't (or won't) stack draws the total and misses their turn.
+   * Wild Draw 4 can then be played at any time and is never challenged.
+   */
+  stacking: boolean;
+  /** Drawing means drawing until you get a card you can play. */
+  drawToMatch: boolean;
+  /** Playing a 7 swaps hands with a player of your choice; playing a 0 passes every hand on in the direction of play. */
+  sevenO: boolean;
+  /** Anyone holding a card identical to the top card (same color and number/symbol) may play it out of turn; play continues from them. */
+  jumpIn: boolean;
+}
+
+export const STANDARD_RULES: Readonly<HouseRules> = { stacking: false, drawToMatch: false, sevenO: false, jumpIn: false };
+
 export interface GameConfig {
   players: PlayerConfig[];
   /** Seed for the shuffler. Same seed + same actions = same game. Random if omitted. */
@@ -22,11 +41,14 @@ export interface GameConfig {
   handSize?: number;
   /** First player to reach this many points wins the game. Default 500. */
   targetScore?: number;
+  /** House rules to turn on. */
+  rules?: Partial<HouseRules>;
 }
 
 export interface GameSettings {
   handSize: number;
   targetScore: number;
+  rules: HouseRules;
 }
 
 export interface PlayerState {
@@ -68,13 +90,19 @@ export interface GameState {
    * may catch them until the next turn action; they may also still call it.
    */
   unoVulnerable: number | null;
+  /** Cards the current player must draw unless they stack (stacking rule only). */
+  pendingDraw: number;
   /** Shuffler state. */
   rng: number;
 }
 
 export type Action =
-  /** `color` is required for wild cards. `uno` calls UNO as the card is played. */
-  | { type: 'play'; player: number; cardId: number; color?: Color; uno?: boolean }
+  /**
+   * `color` is required for wild cards. `uno` calls UNO as the card is played.
+   * `target` is the seat to swap hands with, required for a 7 under the 7-0 rule.
+   * A player may play out of turn only to jump in (jump-in rule).
+   */
+  | { type: 'play'; player: number; cardId: number; color?: Color; uno?: boolean; target?: number }
   | { type: 'draw'; player: number }
   | { type: 'pass'; player: number }
   | { type: 'challenge'; player: number }
@@ -84,12 +112,21 @@ export type Action =
   | { type: 'catchUno'; player: number; target: number }
   | { type: 'nextRound' };
 
-export type DrawReason = 'draw' | 'draw2' | 'wild4' | 'challenge' | 'unoPenalty';
+/** `stack` is a stacked Draw 2 / Wild Draw 4 penalty. */
+export type DrawReason = 'draw' | 'draw2' | 'wild4' | 'stack' | 'challenge' | 'unoPenalty';
 
 export type GameEvent =
   | { type: 'roundStarted'; round: number; dealer: number }
   | { type: 'startCard'; card: Card }
   | { type: 'cardPlayed'; player: number; card: Card; color: Color }
+  /** Comes just before the `cardPlayed` of a jump-in. */
+  | { type: 'jumpedIn'; player: number }
+  /** A stacked penalty grew (stacking rule). */
+  | { type: 'drawStacked'; total: number; victim: number }
+  /** 7-0 rule: a 7 swapped two hands. */
+  | { type: 'handsSwapped'; player: number; target: number }
+  /** 7-0 rule: a 0 passed every hand on to the next player in `direction`. */
+  | { type: 'handsRotated'; direction: 1 | -1 }
   /** `cards` is empty in views of other players' draws; `count` is always set. */
   | { type: 'cardsDrawn'; player: number; count: number; cards: Card[]; reason: DrawReason }
   | { type: 'deckReshuffled'; count: number }

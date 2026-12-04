@@ -57,3 +57,19 @@ export function cardMatches(card: Card, currentColor: Color, top: Card | undefin
   if (!top || top.kind !== card.kind) return false;
   return card.kind !== 'number' || (top.kind === 'number' && top.value === card.value);
 }
+
+/** Same color and same number or symbol: what a jump-in needs. Wild cards are never identical. */
+export function isIdentical(card: Card, top: Card | undefined): boolean {
+  if (!top || card.color === null || card.color !== top.color || card.kind !== top.kind) return false;
+  return card.kind !== 'number' || (top.kind === 'number' && top.value === card.value);
+}
+
+/** Can `card` pass on a stacked penalty whose last card is `top`? (+2 on +2; +4 on +2 or +4.) */
+export function canStack(card: Card, top: Card | undefined): boolean {
+  return card.kind === 'wild4' || (card.kind === 'draw2' && top?.kind === 'draw2');
+}
+
+/** Can `card` be played on its owner's turn? While a stacked penalty is pending, only stacking cards can. */
+export function canPlay(card: Card, currentColor: Color, top: Card | undefined, pendingDraw: number): boolean {
+  return pendingDraw > 0 ? canStack(card, top) : cardMatches(card, currentColor, top);
+}

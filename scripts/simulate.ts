@@ -1,8 +1,10 @@
 // Plays many AI-vs-AI games and prints how each seat type does.
 // Usage: npm run simulate -- [--ais easy,medium,hard] [--games 200] [--seed 1] [--target 500] [--samples 300]
+//        [--rules stacking,drawToMatch,sevenO,jumpIn]
 // --samples sets Hard's look-ahead per decision (0 = rules only, ~100x faster).
 // Seats rotate every game so no AI benefits from going first.
 import { DIFFICULTIES, createAi, type Difficulty } from '../src/ai/index.ts';
+import { STANDARD_RULES, type HouseRules } from '../src/engine/index.ts';
 import { playMatch } from '../src/sim/playMatch.ts';
 
 function arg(name: string, fallback: string): string {
@@ -23,6 +25,11 @@ const samples = process.argv.includes('--samples') ? numArg('samples', 300) : un
 const seed = numArg('seed', 1);
 const targetScore = numArg('target', 500);
 const n = lineup.length;
+const rules: Partial<HouseRules> = {};
+for (const r of arg('rules', '').split(',').filter(Boolean)) {
+  if (!(r in STANDARD_RULES)) throw new Error(`Unknown rule "${r}" (use ${Object.keys(STANDARD_RULES).join(', ')})`);
+  rules[r as keyof HouseRules] = true;
+}
 
 const gameWins = new Array<number>(n).fill(0);
 const roundWins = new Array<number>(n).fill(0);
@@ -34,7 +41,7 @@ for (let g = 0; g < games; g++) {
   const seatOf = (i: number) => (i + g) % n;
   const ais = new Array(n);
   lineup.forEach((d, i) => (ais[seatOf(i)] = createAi(d, seed * 7919 + g * 31 + i, { samples })));
-  const result = playMatch({ ais, seed: seed + g, targetScore });
+  const result = playMatch({ ais, seed: seed + g, targetScore, rules });
   rounds += result.rounds;
   lineup.forEach((_, i) => {
     if (result.winner === seatOf(i)) gameWins[i]!++;
@@ -46,6 +53,7 @@ const seconds = (performance.now() - start) / 1000;
 
 const pct = (x: number, total: number) => `${((100 * x) / total).toFixed(1)}%`.padStart(7);
 console.log(`${games} games to ${targetScore} points, ${rounds} rounds, seeds ${seed}..${seed + games - 1}`);
+if (Object.keys(rules).length > 0) console.log(`house rules: ${Object.keys(rules).join(', ')}`);
 if (lineup.includes('hard')) console.log(`hard look-ahead: ${samples ?? 'default'} samples`);
 console.log(`fair share would be ${pct(1, n)}\n`);
 console.log('  AI       games won  rounds won  points/round');

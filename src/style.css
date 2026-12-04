@@ -646,3 +646,116 @@ legend { font-weight: 700; margin-bottom: 0.35rem; }
 @media (max-aspect-ratio: 3/4) {
   .center { top: 52%; }
 }
+
+/* ==========================================================================
+   Milestone 5: setup rows, house rules, pass-and-play, stacking, sound
+   ========================================================================== */
+legend small { font-weight: 400; }
+.players { display: flex; flex-direction: column; gap: 0.45rem; }
+.player-row { display: flex; align-items: center; gap: 0.5rem; }
+.player-row .avatar { flex: none; }
+.player-row__name,
+.player-row select {
+  font: inherit;
+  padding: 0.45em 0.6em;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--ink);
+  min-width: 0;
+}
+.player-row__name { flex: 1; width: 0; }
+fieldset { min-inline-size: 0; }
+.player-row select { flex: none; width: 8.2rem; }
+.player-row select option { background: #13261c; }
+.btn--icon { padding: 0.35em 0.6em; line-height: 1; }
+.btn:disabled { opacity: 0.35; cursor: default; }
+.add-player { align-self: flex-start; margin-top: 0.5rem; }
+.hint { margin: 0.4rem 0 0; min-height: 0; }
+.hint:empty { display: none; }
+.error { color: #ff8b85; font-weight: 700; margin: 0; }
+.error:empty { display: none; }
+
+.house-rules summary { cursor: pointer; font-weight: 700; }
+.toggles { display: flex; flex-direction: column; gap: 0.45rem; margin-top: 0.6rem; }
+.toggle { display: flex; gap: 0.6rem; align-items: flex-start; cursor: pointer; padding: 0.45rem 0.6rem; border-radius: 10px; border: 1px solid rgba(255, 255, 255, 0.15); }
+.toggle:has(input:checked) { border-color: var(--gold); background: rgba(255, 215, 106, 0.08); }
+.toggle input { margin-top: 0.25rem; accent-color: var(--gold); width: 1.05rem; height: 1.05rem; flex: none; }
+.toggle span { display: flex; flex-direction: column; }
+.toggle small { color: var(--ink-dim); font-size: 0.82em; line-height: 1.35; }
+
+.topbar__actions { display: flex; gap: 0.4rem; align-items: center; }
+.rule-chips { display: inline-flex; gap: 0.3rem; margin-left: 0.6rem; vertical-align: middle; flex-wrap: wrap; }
+.rule-chip {
+  font-style: normal;
+  font-weight: 700;
+  font-size: 0.68rem;
+  letter-spacing: 0;
+  padding: 0.15em 0.55em;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  color: var(--ink-dim);
+}
+
+.pile__pending {
+  position: absolute;
+  left: 50%;
+  top: -0.6rem;
+  transform: translate(calc(var(--card-w) * 0.15), -100%);
+  background: var(--red);
+  color: #fff;
+  font-weight: 900;
+  font-size: 1.3rem;
+  padding: 0.15em 0.6em;
+  border-radius: 999px;
+  box-shadow: 0 0 0 3px #fff, 0 6px 16px rgba(0, 0, 0, 0.4);
+  animation: pulse 0.7s infinite alternate;
+  z-index: 3;
+}
+.pile__take {
+  position: absolute;
+  left: 50%;
+  bottom: -1.9rem;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  background: var(--red);
+  color: #fff;
+  font-weight: 800;
+  font-size: 0.8rem;
+  padding: 0.2em 0.7em;
+  border-radius: 999px;
+}
+
+.hand-card.is-jump .card {
+  box-shadow: inset 0 0 0 calc(var(--card-w) * 0.05) #fff, 0 0 0 3px #7df0ff, 0 0 22px rgba(125, 240, 255, 0.8);
+  animation: breathe 0.8s ease-in-out infinite;
+}
+.hand-card.is-hidden { cursor: default; }
+
+.overlay--cover { background: radial-gradient(ellipse at 50% 40%, var(--felt-1) 0%, var(--felt-2) 75%); z-index: 40; }
+.handoff { text-align: center; }
+.handoff h2 { font-size: 2.2rem; margin: 0.2rem 0 0.6rem; }
+.handoff .dialog__actions { justify-content: center; }
+
+.target-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; margin-top: 0.6rem; }
+.target-btn { display: flex; flex-direction: column; align-items: center; border-radius: 14px; padding: 0.7rem 0.4rem; }
+.target-btn span { font-size: 0.85rem; color: var(--ink-dim); }
+
+.scores-wrap { overflow-x: auto; }
+.scores th, .scores td { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.scores th:first-child, .scores td:first-child { text-align: left; }
+.scores th.is-winner, .scores td.is-winner { color: var(--gold); font-weight: 800; }
+.scores tfoot th, .scores tfoot td { border-bottom: 0; border-top: 2px solid rgba(255, 255, 255, 0.3); font-weight: 800; }
+
+/* Opponents sit on an ellipse; --cx/--cy are set per seat. */
+.seat { left: calc(50% + var(--cx) * var(--rx, 40%)); top: calc(46% - var(--cy) * var(--ry, 34%)); }
+
+@media (max-aspect-ratio: 3/4) {
+  .seat { top: calc(52% - var(--cy) * 40%); }
+}
+@media (max-width: 640px) {
+  .seat { --rx: 34%; }
+  .rule-chips { display: none; }
+  .player-row select { width: 6.8rem; }
+  .scores th, .scores td { padding: 0.35rem 0.2rem; font-size: 0.85rem; }
+}

@@ -30,6 +30,23 @@ describe('every AI', () => {
       }
     }, 60_000); // full games with look-ahead Hard players: slow on CI machines
 
+    it(`${difficulty}: only ever takes legal actions with every house rule on`, () => {
+      const rules = { stacking: true, drawToMatch: true, sevenO: true, jumpIn: true };
+      for (let seed = 1; seed <= 4; seed++) {
+        const ais = [createAi(difficulty, seed), createAi('easy', seed + 100), createAi('hard', seed + 200, { samples: 40 }), createAi('medium', seed + 300)];
+        playMatch({
+          ais,
+          seed,
+          targetScore: 150,
+          rules,
+          onAction: (before, action) => {
+            if (action.type === 'nextRound') return;
+            expect(legalActions(before, action.player).map(core)).toContainEqual(core(action));
+          },
+        });
+      }
+    }, 60_000);
+
     it(`${difficulty}: draws when nothing can be played`, () => {
       const s = setup({ hands: [[num('blue', 1), num('green', 2)], [num('red', 3)]], top: num('red', 5) });
       expect(decide(difficulty, s)).toEqual({ type: 'draw', player: 0 });
