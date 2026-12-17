@@ -4,8 +4,6 @@ An UNO-style card game that runs in your browser, with any mix of human and AI p
 
 > **Status:** playable: against AIs, or with friends on one device. See the [roadmap](#roadmap).
 
-[Play online](https://ckrugo.github.io/uno/)
-
 ## Features
 
 - 2–6 players, each one a human or an Easy, Medium or Hard computer player
@@ -97,7 +95,7 @@ first-turn edge).
 3. [x] AI players (Easy / Medium / Hard) plus a simulation harness
 4. [x] Graphical table: play against AIs
 5. [x] Per-seat setup, pass-and-play, house rules, score sheet, sound, game speed
-6. [x] Deploy to GitHub Pages
+6. [ ] Deploy to GitHub Pages
 
 ## Disclaimer
 
